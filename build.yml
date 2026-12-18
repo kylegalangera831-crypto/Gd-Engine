@@ -1,0 +1,67 @@
+name: Build GD Engine
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+env:
+  SOURCE_ZIP: GD-3D-Engine-Source.zip
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - name: Android32
+            target: Android32
+          - name: Android64
+            target: Android64
+    name: ${{ matrix.config.name }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get and extract source ZIP
+        run: |
+          if [ ! -f "$SOURCE_ZIP" ]; then
+            if [ -n "${{ vars.SOURCE_ZIP_URL }}" ]; then
+              curl -fL "${{ vars.SOURCE_ZIP_URL }}" -o "$SOURCE_ZIP"
+            else
+              echo "::error::$SOURCE_ZIP not found in repo root and SOURCE_ZIP_URL variable not set"
+              exit 1
+            fi
+          fi
+          unzip -q -o "$SOURCE_ZIP" -d .
+          ls -la
+
+      - name: Build Geode mod
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          sdk: 5.11.2
+          combine: true
+          target: ${{ matrix.config.target }}
+
+  package:
+    name: Package .geode
+    runs-on: ubuntu-latest
+    needs: [build]
+    permissions:
+      contents: write
+    steps:
+      - uses: geode-sdk/build-geode-mod/combine@main
+        id: combine
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GD-Engine-geode
+          path: ${{ steps.combine.outputs.build-output }}
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: GD Engine build ${{ github.run_number }}
+          prerelease: true
+          files: ${{ steps.combine.outputs.build-output }}/*.geode
